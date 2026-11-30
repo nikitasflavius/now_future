@@ -104,6 +104,11 @@ main > .seg:first-child{padding:0 0 12px}
 .nophoto{position:absolute;inset:0;display:grid;place-items:center;color:var(--ink-2);font-size:14px}
 .planned{position:absolute;right:8px;bottom:8px;background:var(--surface);color:var(--now);font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px}
 .demo{position:absolute;left:8px;top:8px;background:var(--now);color:var(--surface);font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;letter-spacing:.04em}
+.winter-mark{font-size:14px;color:#527987;margin-left:6px;vertical-align:1px}
+.season-filters{display:flex;gap:8px;align-items:center;margin:0 0 14px;flex-wrap:wrap}
+.season-options{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.season-options .chip{min-height:40px}
+.season-note{color:var(--ink-2);font-size:13px;margin:0 0 12px}
 .empty{background:var(--surface);border:1px dashed var(--line);border-radius:var(--r);padding:32px 20px;text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center}
 .empty p{margin:0;max-width:44ch;color:var(--ink-2)}
 
@@ -239,13 +244,17 @@ const app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ---------- state ---------- */
-function defState(){ return { v: 1, cfg: { url: '', token: '' }, points: [], last: 0 }; }
+function defState(){ return { v: 1, cfg: { url: '', token: '' }, points: [], variants: [], last: 0 }; }
 let S = (() => { try { const j = JSON.parse(localStorage.getItem(LS)); if (j && j.v === 1) return Object.assign(defState(), j, { cfg: Object.assign(defState().cfg, j.cfg || {}) }); } catch(e) {} return defState(); })();
 function save(){ try { localStorage.setItem(LS, JSON.stringify(S)); } catch(e) {} }
-const UI = { q: '', tag: null, macro: null, mode: 'slider', pos: 50, confirmDel: false, draft: null, saving: '', savingBad: false, popId: null, focusId: null, kml: null, seed: null, busy: 0, err: '', migrating: '' };
+const UI = { q: '', tag: null, macro: null, mode: 'slider', pos: 50, confirmDel: false, draft: null, saving: '', savingBad: false, popId: null, focusId: null, kml: null, seed: null, busy: 0, err: '', migrating: '', winterOnly: false, activeVariant: 'base', winterDraft: null };
 const connected = () => !!(S.cfg.url && S.cfg.token);
 const points = () => connected() ? S.points : (UI.seed || []);
 const byId = id => points().find(p => p.id === id);
+// Seasonal images are optional. Older Apps Script releases return no "variants" key.
+const variantsFor = p => (Array.isArray(S.variants) ? S.variants : []).filter(v => v.pointId === p.id && v.variant && v.imageId);
+const winterFor = p => variantsFor(p).find(v => v.variant === 'winter_festive');
+const hasWinter = p => !!winterFor(p);
 
 /* ---------- images ---------- */
 function src(id, w){ if (!id) return ''; if (/\.jpg$/i.test(id)) return id; return 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(id) + '=w' + (w || 1600); }
@@ -317,6 +326,7 @@ async function pull(manual){
   try {
     const j = await getJson('pull');
     S.points = (j.points || []).filter(p => p.id).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    S.variants = Array.isArray(j.variants) ? j.variants.filter(v => v.pointId && v.variant && v.imageId) : [];
     S.last = Date.now(); UI.err = ''; save();
     if (manual) toast('Обновлено из таблицы');
   } catch(e) { UI.err = e.name === 'AbortError' ? 'долгий ответ' : String(e.message || e); if (manual) toast('Не получилось: ' + UI.err); }
@@ -426,19 +436,21 @@ function bindTagPicker(d){
 function allMacros(){ const m = new Map(); points().forEach(p => { if (p.macro) m.set(p.macro, (m.get(p.macro) || 0) + 1); }); return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'ru')); }
 function filtered(){
  const q=UI.q.trim().toLowerCase();
- return points().filter(p=>(!UI.macro||p.macro===UI.macro)&&(!UI.tag||normalizeTags(p.tags).includes(UI.tag))&&(!q||[p.city,p.region,p.macro,p.place,p.notes,normalizeTags(p.tags).join(' ')].join(' ').toLowerCase().includes(q)));
+ return points().filter(p=>(!UI.winterOnly||hasWinter(p))&&(!UI.macro||p.macro===UI.macro)&&(!UI.tag||normalizeTags(p.tags).includes(UI.tag))&&(!q||[p.city,p.region,p.macro,p.place,p.notes,normalizeTags(p.tags).join(' ')].join(' ').toLowerCase().includes(q)));
 }
 
 /* ---------- routing ---------- */
 function route(){
   const h = location.hash.slice(1);
-  const view = h === 'map' ? 'map' : h === 'new' ? 'new' : h === 'more' ? 'more' : h.startsWith('p-') ? 'point' : h.startsWith('edit-') ? 'edit' : 'feed';
+  const view = h === 'map' ? 'map' : h === 'new' ? 'new' : h === 'more' ? 'more' : h.startsWith('p-') ? 'point' : h.startsWith('edit-') ? 'edit' : h.startsWith('winter-') ? 'winter' : 'feed';
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === view || (a.dataset.v === 'feed' && view === 'point') || (a.dataset.v === 'new' && view === 'edit')));
   uiSync();
   if (view !== 'new' && view !== 'edit') UI.draft = null;
+  if (view !== 'winter') { if (UI.winterDraft && UI.winterDraft.preview) URL.revokeObjectURL(UI.winterDraft.preview); UI.winterDraft = null; }
   if (view === 'map') return renderMap();
   if (view === 'new') return renderEditor(null);
   if (view === 'edit') return renderEditor(h.slice(5));
+  if (view === 'winter') return renderWinterEditor(h.slice(7));
   if (view === 'point') return renderPoint(h.slice(2));
   if (view === 'more') return renderMore();
   renderFeed();
@@ -454,7 +466,7 @@ function thumb(p){
 
 /* ---------- feed ---------- */
 function renderFeed(){
- const all=points(), list=filtered(), counts=tagCounts();
+ const all=points(), list=filtered(), counts=tagCounts(), winterCount=all.filter(hasWinter).length;
  let h='';
  if(!connected()) h+=`<div class="note">Сейчас показаны два примера. Чтобы добавлять свои точки, подключи таблицу в разделе <a href="#more">«Ещё»</a>.</div>`;
  else if(UI.err&&!all.length)h+=`<div class="note">Не удалось связаться с таблицей: ${esc(UI.err)}. Проверь подключение в разделе <a href="#more">«Ещё»</a>.</div>`;
@@ -468,13 +480,15 @@ function renderFeed(){
     const present=g.tags.filter(t=>counts.has(t));
     return present.length?`<section class="tag-choice-group"><h3>${esc(g.name)}</h3><div class="tag-choice-items">${present.map(t=>`<button class="chip" data-tag="${esc(t)}" aria-pressed="${UI.tag===t}">${esc(t)} <span class="cnt">${counts.get(t)}</span></button>`).join('')}</div></section>`:'';
    }).join('')}</div></details>`;
-  h+=list.length?`<div class="grid">${list.map(p=>`<a class="card" href="#p-${esc(p.id)}">${thumb(p)}<div class="card-body"><h3>${esc(p.city)}</h3><div class="meta">${esc([p.place,p.region,p.macro].filter(Boolean).join(' · '))}</div>${tagListHtml(p.tags,3)}</div></a>`).join('')}</div>`:`<div class="empty"><p>Под этот фильтр ничего не подходит.</p><button class="btn" id="reset">Сбросить</button></div>`;
+  if (winterCount || UI.winterOnly) h+=`<div class="season-filters"><button class="chip" id="winter-filter" aria-pressed="${UI.winterOnly}">❄ Только с зимней версией <span class="cnt">${winterCount}</span></button></div>`;
+   h+=list.length?`<div class="grid">${list.map(p=>`<a class="card" href="#p-${esc(p.id)}">${thumb(p)}<div class="card-body"><h3>${esc(p.city)}${hasWinter(p) ? '<span class="winter-mark" title="Есть зимний Future" aria-label="Есть зимняя версия">❄</span>' : ''}</h3><div class="meta">${esc([p.place,p.region,p.macro].filter(Boolean).join(' · '))}</div>${tagListHtml(p.tags,3)}</div></a>`).join('')}</div>`:`<div class="empty"><p>Под этот фильтр ничего не подходит.</p><button class="btn" id="reset">Сбросить</button></div>`;
  }
  app.innerHTML=h;
  const q=$('#q'); if(q)q.addEventListener('input',e=>{UI.q=e.target.value;const c=e.target.selectionStart;renderFeed();const n=$('#q');n.focus();try{n.setSelectionRange(c,c);}catch(_){}});
  app.querySelectorAll('[data-tag]').forEach(b=>b.addEventListener('click',()=>{UI.tag=UI.tag===b.dataset.tag?null:b.dataset.tag;renderFeed();}));
  app.querySelectorAll('[data-macro]').forEach(b=>b.addEventListener('click',()=>{UI.macro=b.dataset.macro||null;renderFeed();}));
- const r=$('#reset'); if(r)r.addEventListener('click',()=>{UI.q='';UI.tag=null;UI.macro=null;renderFeed();});
+  const wf=$('#winter-filter'); if(wf)wf.addEventListener('click',()=>{UI.winterOnly=!UI.winterOnly;renderFeed();});
+ const r=$('#reset'); if(r)r.addEventListener('click',()=>{UI.q='';UI.tag=null;UI.macro=null;UI.winterOnly=false;renderFeed();});
 }
 
 /* ---------- point ---------- */
@@ -482,17 +496,25 @@ function renderPoint(id){
   const p = byId(id);
   if (!p) { app.innerHTML = `<a class="back" href="#">← К ленте</a><div class="empty"><p>Такой точки нет. Возможно, её удалили.</p></div>`; return; }
   const isDemo = /\.jpg$/i.test(p.before || '');
+  const alternatives = variantsFor(p);
+  const selected = alternatives.find(v => v.variant === UI.activeVariant) || (!p.after ? alternatives[0] : null);
+  const selectedKey = selected ? selected.variant : 'base';
+  const after = selected ? selected.imageId : p.after;
+  const shownPrompt = (selected && selected.prompt) || p.prompt;
+  const shownService = (selected && selected.service) || p.service;
+  const shownNotes = (selected && selected.notes) || p.notes;
   const modes = [];
-  if (p.before && p.after) modes.push(['slider', 'Шторка'], ['pair', 'Рядом']); else if (p.before) modes.push(['single', 'Now']);
+  if (p.before && after) modes.push(['slider', 'Шторка'], ['pair', 'Рядом']); else if (p.before) modes.push(['single', 'Now']);
   if (p.markup) modes.push(['markup', 'Разметка']);
   if (!modes.find(m => m[0] === UI.mode)) UI.mode = modes.length ? modes[0][0] : '';
   let view = '';
-  if (UI.mode === 'slider') view = `<div class="cmp" id="cmp">${img(p.before, 2000, 'Как есть: ' + p.city)}<div class="top" id="cmp-top" style="clip-path:inset(0 0 0 ${UI.pos}%)">${img(p.after, 2000, 'Как могло бы быть: ' + p.city)}</div><span class="lbl l1">Now</span><span class="lbl l2">Future</span><button class="handle" id="cmp-h" role="slider" aria-label="Граница между Now и Future" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(UI.pos)}" style="left:${UI.pos}%"><span class="knob" aria-hidden="true">‹›</span></button></div>`;
-  else if (UI.mode === 'pair') view = `<div class="pair"><figure><span class="eyebrow" style="color:var(--now)">Now</span>${img(p.before, 1600, 'Как есть')}</figure><figure><span class="eyebrow" style="color:var(--future)">Future</span>${img(p.after, 1600, 'Как могло бы быть')}</figure></div>`;
+  if (UI.mode === 'slider') view = `<div class="cmp" id="cmp">${img(p.before, 2000, 'Как есть: ' + p.city)}<div class="top" id="cmp-top" style="clip-path:inset(0 0 0 ${UI.pos}%)">${img(after, 2000, 'Как могло бы быть: ' + p.city)}</div><span class="lbl l1">Now</span><span class="lbl l2">Future</span><button class="handle" id="cmp-h" role="slider" aria-label="Граница между Now и Future" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(UI.pos)}" style="left:${UI.pos}%"><span class="knob" aria-hidden="true">‹›</span></button></div>`;
+  else if (UI.mode === 'pair') view = `<div class="pair"><figure><span class="eyebrow" style="color:var(--now)">Now</span>${img(p.before, 1600, 'Как есть')}</figure><figure><span class="eyebrow" style="color:var(--future)">Future</span>${img(after, 1600, 'Как могло бы быть')}</figure></div>`;
   else if (UI.mode === 'markup') view = `<div class="single">${img(p.markup, 2000, 'Кадр с разметкой')}</div>`;
   else if (UI.mode === 'single') view = `<div class="single">${img(p.before, 2000, 'Как есть')}</div>`;
   else view = `<div class="empty"><p>Фото пока нет.</p>${connected() ? `<a class="btn primary" href="#edit-${esc(p.id)}">Добавить фото</a>` : ''}</div>`;
   app.innerHTML = `<a class="back" href="#">← К ленте</a>
+    ${alternatives.length ? `<div class="season-options" role="group" aria-label="Вариант Future"><button class="chip" data-variant="base" aria-pressed="${selectedKey === 'base'}">Обычный</button>${alternatives.map(v => `<button class="chip" data-variant="${esc(v.variant)}" aria-pressed="${selectedKey === v.variant}">${v.variant === 'winter_festive' ? '❄ ' : ''}${esc(v.label || 'Вариант')}</button>`).join('')}</div>` : ''}
     ${modes.length > 1 ? `<div class="modes" role="group" aria-label="Вид">${modes.map(m => `<button class="chip" data-mode="${m[0]}" aria-pressed="${UI.mode === m[0]}">${m[1]}</button>`).join('')}</div>` : ''}
     ${view}
     <div class="head">
@@ -501,21 +523,22 @@ function renderPoint(id){
       ${p.place ? `<div class="meta" style="font-size:16px">${esc(p.place)}</div>` : ''}
        ${tagGroupsHtml(p.tags)}
     </div>
-    ${connected() && !isDemo ? `<div class="actions"><a class="btn" href="#edit-${esc(p.id)}">Изменить</a>${p.before && p.after ? '<button class="btn" id="swap">Поменять Now и Future</button>' : ''}<button class="btn danger" id="del">Удалить</button></div>` : ''}
+    ${connected() && !isDemo ? `<div class="actions"><a class="btn" href="#edit-${esc(p.id)}">Изменить</a>${p.after ? `<a class="btn" href="#winter-${esc(p.id)}">${hasWinter(p) ? 'Изменить зимнюю версию' : 'Добавить зимнюю версию'}</a>` : ''}${!selected && p.before && p.after ? '<button class="btn" id="swap">Поменять Now и Future</button>' : ''}<button class="btn danger" id="del">Удалить</button></div>` : ''}
     ${UI.confirmDel ? `<div class="confirm" role="alertdialog" aria-label="Удаление"><span>Удалить точку и её фото с Диска?</span><button class="btn danger" id="del-yes">Удалить</button><button class="btn ghost" id="del-no">Отмена</button></div>` : ''}
     <div class="facts">
       ${hasXY(p) ? `<div class="fact"><span class="eyebrow">Координаты</span><span class="v mono">${fmtDms(p)}</span><span class="v mono" style="color:var(--ink-2)">${fmtDec(p)}</span><span class="row-links"><button class="linkish" id="copy-c">Скопировать</button><a href="${yandexUrl(p)}" target="_blank" rel="noopener">Яндекс Карты ↗</a><a href="#map" id="on-map">На карте</a></span></div>` : ''}
-      ${p.service || p.createdAt ? `<div class="fact">${p.service ? `<span class="eyebrow">Сервис</span><span class="v">${esc(p.service)}</span>` : ''}${p.createdAt ? `<span class="eyebrow" style="margin-top:${p.service ? 6 : 0}px">Добавлено</span><span class="v">${fmtDate(p.createdAt)}</span>` : ''}</div>` : ''}
+      ${shownService || p.createdAt ? `<div class="fact">${shownService ? `<span class="eyebrow">Сервис</span><span class="v">${esc(shownService)}</span>` : ''}${p.createdAt ? `<span class="eyebrow" style="margin-top:${shownService ? 6 : 0}px">Добавлено</span><span class="v">${fmtDate(p.createdAt)}</span>` : ''}</div>` : ''}
     </div>
-    ${p.prompt ? `<details class="prompt"><summary>Промпт</summary><div class="prompt-bar"><button class="linkish" id="copy-p">Скопировать промпт</button></div><pre id="prompt-text">${esc(p.prompt)}</pre></details>` : ''}
-    ${p.notes ? `<div class="notes"><span class="eyebrow">Заметки</span><p>${esc(p.notes)}</p></div>` : ''}`;
+    ${shownPrompt ? `<details class="prompt"><summary>${selected ? 'Промпт варианта Future' : 'Промпт'}</summary><div class="prompt-bar"><button class="linkish" id="copy-p">Скопировать промпт</button></div><pre id="prompt-text">${esc(shownPrompt)}</pre></details>` : ''}
+    ${shownNotes ? `<div class="notes"><span class="eyebrow">Заметки</span><p>${esc(shownNotes)}</p></div>` : ''}`;
+  app.querySelectorAll('[data-variant]').forEach(b => b.addEventListener('click', () => { UI.activeVariant = b.dataset.variant; UI.mode = 'slider'; renderPoint(id); }));
   app.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => { UI.mode = b.dataset.mode; renderPoint(id); }));
   const on = (sel, fn) => { const el = $(sel); if (el) el.addEventListener('click', fn); };
   on('#del', () => { UI.confirmDel = true; renderPoint(id); });
   on('#del-no', () => { UI.confirmDel = false; renderPoint(id); });
   on('#del-yes', () => removePoint(p));
   on('#copy-c', e => copy(fmtDms(p) + ' (' + fmtDec(p) + ')', e.currentTarget));
-  on('#copy-p', e => copy(p.prompt, e.currentTarget, '#prompt-text'));
+  on('#copy-p', e => copy(shownPrompt, e.currentTarget, '#prompt-text'));
   on('#on-map', () => { UI.focusId = p.id; });
   on('#swap', async e => { e.currentTarget.disabled = true; const body = Object.assign({}, p, { before: p.after, after: p.before, updatedAt: new Date().toISOString() }); try { await api({ op: 'save', point: body }); S.points = S.points.map(q => q.id === body.id ? body : q); save(); toast('Поменял местами'); } catch(err) { toast('Не получилось: ' + UI.err); } renderPoint(id); });
   if (UI.mode === 'slider') wireSlider();
@@ -587,6 +610,44 @@ function renderEditor(id){
    bindTagPicker(d);
   $('#form').addEventListener('submit', e => { e.preventDefault(); savePoint(p); });
 }
+function renderWinterEditor(id) {
+  if (!connected()) { app.innerHTML = '<div class="empty"><p>Сначала подключи таблицу.</p><a class="btn" href="#more">Подключить</a></div>'; return; }
+  const p = byId(id);
+  if (!p || !p.after) { app.innerHTML = '<div class="empty"><p>Сначала создай обычный Future для этой точки.</p><a class="btn" href="#">К каталогу</a></div>'; return; }
+  const existing = winterFor(p);
+  if (!UI.winterDraft || UI.winterDraft.pointId !== id) UI.winterDraft = { pointId: id, file: null, preview: '', service: existing?.service || p.service || 'Arena', prompt: existing?.prompt || '', notes: existing?.notes || '' };
+  const d = UI.winterDraft;
+  app.innerHTML = `<a class="back" href="#p-${esc(p.id)}">← К точке</a><form id="winter-form" class="form" novalidate>
+    <h1>Зимний Future · ${esc(p.city)}</h1>
+    <p class="season-note">Умеренная зимняя атмосфера: мягкий праздничный свет, снег там, где он естественен, без декора ради декора. Обычный Future и Now не изменятся.</p>
+    <div class="field"><label for="winter-file">Зимняя визуализация</label><div class="drop" style="min-height:180px">${d.preview ? `<img src="${d.preview}" alt="">` : existing?.imageId ? img(existing.imageId, 900, 'Текущая зимняя версия') : '<span>Нажми и выбери изображение</span>'}<span>${existing?.imageId || d.file ? 'Нажми, чтобы заменить' : 'JPEG, PNG или WebP'}</span><input id="winter-file" type="file" accept="image/jpeg,image/png,image/webp"></div></div>
+    <div class="field"><label for="winter-service">ИИ-сервис</label><input id="winter-service" type="text" value="${esc(d.service)}"></div>
+    <div class="field"><label for="winter-prompt">Промпт</label><textarea class="big" id="winter-prompt" placeholder="Полный промпт зимней версии">${esc(d.prompt)}</textarea></div>
+    <div class="field"><label for="winter-notes">Примечания</label><textarea id="winter-notes" placeholder="Что нужно помнить об этой визуализации">${esc(d.notes)}</textarea></div>
+    <div class="actions"><button id="save" class="btn primary" type="submit">Сохранить зимнюю версию</button><a class="btn ghost" href="#p-${esc(p.id)}">Отмена</a></div>
+    <span id="save-status" class="status"></span>
+  </form>`;
+  [['winter-service','service'],['winter-prompt','prompt'],['winter-notes','notes']].forEach(([sel,key]) => { const el=$('#'+sel); el.addEventListener('input',()=>{d[key]=el.value;}); });
+  $('#winter-file').addEventListener('change',e=>{ const file=e.target.files[0]; if(!file)return; if(!['image/jpeg','image/png','image/webp'].includes(file.type)){setStatus('Нужен JPEG, PNG или WebP.',true);return;} if(file.size>15*1024*1024){setStatus('Размер исходного фото не должен превышать 15 МБ.',true);return;} if(d.preview)URL.revokeObjectURL(d.preview); d.file=file; d.preview=URL.createObjectURL(file); renderWinterEditor(id); });
+  $('#winter-form').addEventListener('submit',e=>{e.preventDefault();saveWinter(p);});
+}
+async function saveWinter(p){
+  const d=UI.winterDraft, existing=winterFor(p);
+  if(!d)return;
+  if(!d.file && !existing?.imageId)return setStatus('Выбери зимнее изображение.',true);
+  try{
+    let imageId=existing?.imageId || '';
+    if(d.file){setStatus('Загружаю изображение на Диск…'); imageId=await uploadBlob(await shrink(d.file),'winter-'+p.id+'.jpg');}
+    setStatus('Сохраняю зимнюю версию…');
+    const now=new Date().toISOString();
+    const v={id:existing?.id || 'fv-'+p.id+'-winter_festive',pointId:p.id,variant:'winter_festive',label:'Зимняя',imageId,service:d.service.trim(),prompt:d.prompt,notes:d.notes.trim(),createdAt:existing?.createdAt || now,updatedAt:now};
+    await api({op:'saveVariant',variant:v});
+    S.variants=[...S.variants.filter(x=>x.id!==v.id && !(x.pointId===p.id && x.variant===v.variant)),v];save();
+    if(d.preview)URL.revokeObjectURL(d.preview);
+    UI.winterDraft=null;UI.activeVariant='winter_festive'; UI.mode='slider';UI.saving='';
+    location.hash='p-'+p.id;
+  }catch(e){setStatus('Не удалось сохранить: '+UI.err,true);}
+}
 function setStatus(t, bad){ UI.saving = t; UI.savingBad = !!bad; const el = $('#save-status'); if (el) { el.textContent = t; el.className = 'status' + (bad ? ' bad' : ''); } const b = $('#save'); if (b) b.disabled = !!t && !bad; }
 const newId = () => 'pt-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
 async function savePoint(p){
@@ -620,7 +681,7 @@ async function savePoint(p){
 /* ---------- more ---------- */
 function renderMore(){
   const all = connected() ? S.points : [];
-  const cities = new Set(all.map(p => p.city)).size, done = all.filter(p => p.after).length;
+  const cities = new Set(all.map(p => p.city)).size, done = all.filter(p => p.after).length, winterCount = all.filter(hasWinter).length;
   const seedMissing = connected() && UI.seed && UI.seed.some(sp => !S.points.find(p => p.id === sp.id));
   let h = '';
   if (connected()) h += `<div class="sect"><h2>Атлас</h2><div class="stats"><div class="stat"><b>${all.length}</b><span class="meta">точек</span></div><div class="stat"><b>${cities}</b><span class="meta">городов</span></div><div class="stat"><b>${done}</b><span class="meta">с «Future»</span></div></div>${allMacros().length ? `<div class="box" style="margin-top:10px;gap:6px">${allMacros().map(([m, n]) => `<div style="display:flex;justify-content:space-between;gap:12px"><span>${esc(m)}</span><span class="mono">${n}</span></div>`).join('')}${all.some(p => !p.macro) ? `<div style="display:flex;justify-content:space-between;gap:12px;color:var(--ink-2)"><span>без макрорегиона</span><span class="mono">${all.filter(p => !p.macro).length}</span></div>` : ''}</div>` : ''}</div>`;
@@ -643,7 +704,9 @@ function renderMore(){
     }
     h += `</div></div>`;
   }
+  h += `<div class="sect"><h2>Сезонные версии</h2><div class="box"><span class="meta">Зимний Future: ${winterCount} ${plural(winterCount, 'точка', 'точки', 'точек')}. Новую версию можно добавить из карточки города с готовым Future. Обычные изображения сохраняются.</span></div></div>`;
   h += `<div class="sect"><h2>На экран «Домой»</h2><div class="box"><span class="meta">В Safari нажми «Поделиться» и выбери «На экран „Домой“». Now&amp;Future откроется как отдельное приложение.</span></div></div>`;
+  h += `<p class="meta" style="margin-top:22px;text-align:center">Now&amp;Future · v0.2 (зимние версии)</p>`;
   app.innerHTML = h;
   const on = (sel, fn) => { const el = $(sel); if (el) el.addEventListener('click', fn); };
   on('#c-save', connect);
@@ -661,7 +724,7 @@ async function connect(){
   st.textContent = 'Проверяю…'; st.className = 'status';
   try {
     await getJson('ping', { url, token });
-    S.cfg = { url, token }; S.points = []; save(); UI.err = '';
+    S.cfg = { url, token }; S.points = []; S.variants = []; save(); UI.err = '';
     st.textContent = 'Подключено'; toast('Таблица подключена');
     await pull(false);
     renderMore();
@@ -757,8 +820,8 @@ function renderMap(){
     <div class="legend"><span><i style="background:var(--future)"></i>есть «Future»</span><span><i style="background:var(--surface);border:2px solid var(--now)"></i>пока без «Future»</span></div>
     <div class="zoombtns"><button id="zin" aria-label="Приблизить">+</button><button id="zout" aria-label="Отдалить">−</button><button id="zfit" aria-label="Показать все точки" style="font-size:15px">⤢</button></div>
     <div id="pop"></div></div>
-    ${UI.tag || UI.q ? `<p class="meta" style="margin-top:10px">Фильтр из ленты: ${esc([UI.q, UI.tag].filter(Boolean).join(', '))}. <button class="linkish" id="clr">Показать все</button></p>` : ''}`;
-  const clr = $('#clr'); if (clr) clr.addEventListener('click', () => { UI.q = ''; UI.tag = null; UI.macro = null; renderMap(); });
+    ${UI.tag || UI.q || UI.winterOnly ? `<p class="meta" style="margin-top:10px">Фильтр из ленты: ${esc([UI.q, UI.tag, UI.winterOnly ? 'Зимняя версия' : ''].filter(Boolean).join(', '))}. <button class="linkish" id="clr">Показать все</button></p>` : ''}`;
+  const clr = $('#clr'); if (clr) clr.addEventListener('click', () => { UI.q = ''; UI.tag = null; UI.macro = null; UI.winterOnly = false; renderMap(); });
   app.querySelectorAll('[data-macro]').forEach(b => b.addEventListener('click', () => { UI.macro = b.dataset.macro || null; renderMap(); }));
   if (!window.d3 || !window.MAP) { $('#mapbox').insertAdjacentHTML('beforeend', '<div class="note" style="position:absolute;left:10px;right:10px;bottom:10px">Карта не загрузилась. Обнови страницу.</div>'); return; }
   const proj = d3.geoConicEqualArea().parallels([50, 70]).rotate([-100, 0]).scale(MAP.s).translate(MAP.t);

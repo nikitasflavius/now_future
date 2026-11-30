@@ -244,7 +244,7 @@ const app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ---------- state ---------- */
-function defState(){ return { v: 1, cfg: { url: '', token: '' }, points: [], variants: [], last: 0 }; }
+function defState(){ return { v: 1, cfg: { url: '', token: '' }, points: [], variants: [], variantApiReady: false, last: 0 }; }
 let S = (() => { try { const j = JSON.parse(localStorage.getItem(LS)); if (j && j.v === 1) return Object.assign(defState(), j, { cfg: Object.assign(defState().cfg, j.cfg || {}) }); } catch(e) {} return defState(); })();
 function save(){ try { localStorage.setItem(LS, JSON.stringify(S)); } catch(e) {} }
 const UI = { q: '', tag: null, macro: null, mode: 'slider', pos: 50, confirmDel: false, draft: null, saving: '', savingBad: false, popId: null, focusId: null, kml: null, seed: null, busy: 0, err: '', migrating: '', winterOnly: false, activeVariant: 'base', winterDraft: null };
@@ -326,7 +326,8 @@ async function pull(manual){
   try {
     const j = await getJson('pull');
     S.points = (j.points || []).filter(p => p.id).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-    S.variants = Array.isArray(j.variants) ? j.variants.filter(v => v.pointId && v.variant && v.imageId) : [];
+    S.variantApiReady = Array.isArray(j.variants);
+    S.variants = S.variantApiReady ? j.variants.filter(v => v.pointId && v.variant && v.imageId) : [];
     S.last = Date.now(); UI.err = ''; save();
     if (manual) toast('Обновлено из таблицы');
   } catch(e) { UI.err = e.name === 'AbortError' ? 'долгий ответ' : String(e.message || e); if (manual) toast('Не получилось: ' + UI.err); }
@@ -500,9 +501,9 @@ function renderPoint(id){
   const selected = alternatives.find(v => v.variant === UI.activeVariant) || (!p.after ? alternatives[0] : null);
   const selectedKey = selected ? selected.variant : 'base';
   const after = selected ? selected.imageId : p.after;
-  const shownPrompt = (selected && selected.prompt) || p.prompt;
-  const shownService = (selected && selected.service) || p.service;
-  const shownNotes = (selected && selected.notes) || p.notes;
+  const shownPrompt = selected ? selected.prompt : p.prompt;
+  const shownService = selected ? selected.service : p.service;
+  const shownNotes = selected ? selected.notes : p.notes;
   const modes = [];
   if (p.before && after) modes.push(['slider', 'Шторка'], ['pair', 'Рядом']); else if (p.before) modes.push(['single', 'Now']);
   if (p.markup) modes.push(['markup', 'Разметка']);
@@ -523,8 +524,8 @@ function renderPoint(id){
       ${p.place ? `<div class="meta" style="font-size:16px">${esc(p.place)}</div>` : ''}
        ${tagGroupsHtml(p.tags)}
     </div>
-    ${connected() && !isDemo ? `<div class="actions"><a class="btn" href="#edit-${esc(p.id)}">Изменить</a>${p.after ? `<a class="btn" href="#winter-${esc(p.id)}">${hasWinter(p) ? 'Изменить зимнюю версию' : 'Добавить зимнюю версию'}</a>` : ''}${!selected && p.before && p.after ? '<button class="btn" id="swap">Поменять Now и Future</button>' : ''}<button class="btn danger" id="del">Удалить</button></div>` : ''}
-    ${UI.confirmDel ? `<div class="confirm" role="alertdialog" aria-label="Удаление"><span>Удалить точку и её фото с Диска?</span><button class="btn danger" id="del-yes">Удалить</button><button class="btn ghost" id="del-no">Отмена</button></div>` : ''}
+    ${connected() && !isDemo ? `<div class="actions"><a class="btn" href="#edit-${esc(p.id)}">Изменить</a>${p.after && S.variantApiReady ? `<a class="btn" href="#winter-${esc(p.id)}">${hasWinter(p) ? 'Изменить зимнюю версию' : 'Добавить зимнюю версию'}</a>` : ''}${!selected && p.before && p.after ? '<button class="btn" id="swap">Поменять Now и Future</button>' : ''}<button class="btn danger" id="del">Удалить</button></div>` : ''}
+    ${UI.confirmDel ? `<div class="confirm" role="alertdialog" aria-label="Удаление"><span>Удалить точку и основные фото с Диска?${hasWinter(p) ? ' Зимняя версия останется в резерве.' : ''}</span><button class="btn danger" id="del-yes">Удалить</button><button class="btn ghost" id="del-no">Отмена</button></div>` : ''}
     <div class="facts">
       ${hasXY(p) ? `<div class="fact"><span class="eyebrow">Координаты</span><span class="v mono">${fmtDms(p)}</span><span class="v mono" style="color:var(--ink-2)">${fmtDec(p)}</span><span class="row-links"><button class="linkish" id="copy-c">Скопировать</button><a href="${yandexUrl(p)}" target="_blank" rel="noopener">Яндекс Карты ↗</a><a href="#map" id="on-map">На карте</a></span></div>` : ''}
       ${shownService || p.createdAt ? `<div class="fact">${shownService ? `<span class="eyebrow">Сервис</span><span class="v">${esc(shownService)}</span>` : ''}${p.createdAt ? `<span class="eyebrow" style="margin-top:${shownService ? 6 : 0}px">Добавлено</span><span class="v">${fmtDate(p.createdAt)}</span>` : ''}</div>` : ''}
@@ -611,6 +612,7 @@ function renderEditor(id){
   $('#form').addEventListener('submit', e => { e.preventDefault(); savePoint(p); });
 }
 function renderWinterEditor(id) {
+  if (!S.variantApiReady) { app.innerHTML = '<div class="empty"><p>Чтобы добавлять зимние варианты, сначала обнови Apps Script и нажми «Обновить из таблицы».</p><a class="btn" href="#more">К настройкам</a></div>'; return; }
   if (!connected()) { app.innerHTML = '<div class="empty"><p>Сначала подключи таблицу.</p><a class="btn" href="#more">Подключить</a></div>'; return; }
   const p = byId(id);
   if (!p || !p.after) { app.innerHTML = '<div class="empty"><p>Сначала создай обычный Future для этой точки.</p><a class="btn" href="#">К каталогу</a></div>'; return; }
@@ -634,6 +636,7 @@ function renderWinterEditor(id) {
 async function saveWinter(p){
   const d=UI.winterDraft, existing=winterFor(p);
   if(!d)return;
+  if(!S.variantApiReady)return setStatus('Нужно обновить сервер Apps Script.',true);
   if(!d.file && !existing?.imageId)return setStatus('Выбери зимнее изображение.',true);
   try{
     let imageId=existing?.imageId || '';
@@ -704,7 +707,7 @@ function renderMore(){
     }
     h += `</div></div>`;
   }
-  h += `<div class="sect"><h2>Сезонные версии</h2><div class="box"><span class="meta">Зимний Future: ${winterCount} ${plural(winterCount, 'точка', 'точки', 'точек')}. Новую версию можно добавить из карточки города с готовым Future. Обычные изображения сохраняются.</span></div></div>`;
+  h += `<div class="sect"><h2>Сезонные версии</h2><div class="box"><span class="meta">Зимний Future: ${winterCount} ${plural(winterCount, 'точка', 'точки', 'точек')}. ${S.variantApiReady ? 'Новую версию можно добавить из карточки города с готовым Future.' : 'Сначала обнови Apps Script и обнови данные из таблицы.'} Обычные изображения сохраняются.</span></div></div>`;
   h += `<div class="sect"><h2>На экран «Домой»</h2><div class="box"><span class="meta">В Safari нажми «Поделиться» и выбери «На экран „Домой“». Now&amp;Future откроется как отдельное приложение.</span></div></div>`;
   h += `<p class="meta" style="margin-top:22px;text-align:center">Now&amp;Future · v0.2 (зимние версии)</p>`;
   app.innerHTML = h;
@@ -724,7 +727,7 @@ async function connect(){
   st.textContent = 'Проверяю…'; st.className = 'status';
   try {
     await getJson('ping', { url, token });
-    S.cfg = { url, token }; S.points = []; S.variants = []; save(); UI.err = '';
+    S.cfg = { url, token }; S.points = []; S.variants = []; S.variantApiReady = false; save(); UI.err = '';
     st.textContent = 'Подключено'; toast('Таблица подключена');
     await pull(false);
     renderMore();

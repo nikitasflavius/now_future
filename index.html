@@ -630,7 +630,7 @@ function renderWinterEditor(id) {
     <span id="save-status" class="status"></span>
   </form>`;
   [['winter-service','service'],['winter-prompt','prompt'],['winter-notes','notes']].forEach(([sel,key]) => { const el=$('#'+sel); el.addEventListener('input',()=>{d[key]=el.value;}); });
-  $('#winter-file').addEventListener('change',e=>{ const file=e.target.files[0]; if(!file)return; if(!['image/jpeg','image/png','image/webp'].includes(file.type)){setStatus('Нужен JPEG, PNG или WebP.',true);return;} if(file.size>15*1024*1024){setStatus('Размер исходного фото не должен превышать 15 МБ.',true);return;} if(d.preview)URL.revokeObjectURL(d.preview); d.file=file; d.preview=URL.createObjectURL(file); renderWinterEditor(id); });
+  $('#winter-file').addEventListener('change',e=>{ const file=e.target.files[0]; if(!file)return; if(!['image/jpeg','image/png','image/webp'].includes(file.type)){setStatus('Нужен JPEG, PNG или WebP.',true);return;} if(file.size>15*1024*1024){setStatus('Размер исходного фото не должен превышать 15 МБ.',true);return;} if(d.preview)URL.revokeObjectURL(d.preview); d.file=file; d.uploadedId=''; d.preview=URL.createObjectURL(file); renderWinterEditor(id); });
   $('#winter-form').addEventListener('submit',e=>{e.preventDefault();saveWinter(p);});
 }
 async function saveWinter(p){
@@ -640,7 +640,7 @@ async function saveWinter(p){
   if(!d.file && !existing?.imageId)return setStatus('Выбери зимнее изображение.',true);
   try{
     let imageId=existing?.imageId || '';
-    if(d.file){setStatus('Загружаю изображение на Диск…'); imageId=await uploadBlob(await shrink(d.file),'winter-'+p.id+'.jpg');}
+    if(d.file){if(!d.uploadedId){setStatus('Загружаю изображение на Диск…'); d.uploadedId=await uploadBlob(await shrink(d.file),'winter-'+p.id+'.jpg');} imageId=d.uploadedId;}
     setStatus('Сохраняю зимнюю версию…');
     const now=new Date().toISOString();
     const v={id:existing?.id || 'fv-'+p.id+'-winter_festive',pointId:p.id,variant:'winter_festive',label:'Зимняя',imageId,service:d.service.trim(),prompt:d.prompt,notes:d.notes.trim(),createdAt:existing?.createdAt || now,updatedAt:now};

@@ -217,6 +217,31 @@ details.prompt pre{margin:0;padding:0 14px 14px;white-space:pre-wrap;overflow-wr
 .tag-field{gap:8px}
 @media (max-width:480px){.topic-filter-inner,.tag-picker-inner{padding-left:10px;padding-right:10px}.filter-active{max-width:42%}}
 
+
+/* REF map extension: keep the original atlas's understated, touch-first design. */
+.ref-toolbar{display:grid;gap:8px;margin:0 0 12px}
+.ref-modes{display:inline-flex;gap:4px;padding:3px;background:var(--surface2);border:1px solid var(--line);border-radius:11px;width:max-content}
+.ref-modes button{border:0;border-radius:8px;background:transparent;color:var(--ink-2);font:500 13px var(--f-body);padding:8px 12px;min-height:36px}
+.ref-modes button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 5px #0001}
+.ref-macro-pills{display:flex;gap:6px;overflow-x:auto;max-width:100%;padding-bottom:4px;scrollbar-width:thin}
+.ref-macro-pill{flex:none;border:1px solid var(--line);border-radius:999px;background:var(--surface);font:500 12px var(--f-body);padding:8px 10px;display:inline-flex;align-items:center;gap:6px;min-height:38px;color:var(--ink)}
+.ref-macro-pill i{width:9px;height:9px;background:var(--ref-tone);border-radius:50%;display:inline-block}
+.ref-macro-pill small{font-size:11px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.ref-macro-pill.on{border-color:var(--ref-tone);background:var(--paper)}
+.ref-info-host:empty{display:none}
+.ref-info-host{position:absolute;left:8px;right:8px;bottom:8px;z-index:5;pointer-events:none;max-height:58%;overflow:auto}
+.ref-info{pointer-events:auto;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:13px 15px;box-shadow:0 9px 22px #17242c22;max-width:440px}
+.ref-info h3{margin:4px 0 8px;font:500 17px var(--f-display)}
+.ref-info-kicker{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.ref-info-count{font-size:12px;color:var(--ink-2);margin-bottom:8px}
+.ref-info-lands{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}
+.ref-info-lands span{border:1px solid var(--line);border-radius:999px;padding:4px 7px;font-size:11px}
+.ref-info-list{display:flex;flex-wrap:wrap;gap:7px;max-height:125px;overflow:auto}
+.ref-info-list a{color:var(--future-ink);padding:4px 8px;border:1px solid var(--line);background:var(--future-soft);border-radius:8px;font-size:12px}
+.ref-close{float:right;border:0;background:transparent;font-size:20px;cursor:pointer}
+.nf-land{transition:fill .1s,opacity .1s;vector-effect:non-scaling-stroke}
+@media(min-width:700px){.ref-toolbar{grid-template-columns:auto minmax(0,1fr);align-items:center}.ref-info-host{left:10px;right:auto;min-width:330px}}
+
 </style>
 </head>
 <body>
@@ -235,6 +260,7 @@ details.prompt pre{margin:0;padding:0 14px 14px;white-space:pre-wrap;overflow-wr
 
 <script src="d3.min.js"></script>
 <script src="map.js"></script>
+<script src="ref-regions.js"></script>
 <script>
 'use strict';
 const REF = [["Москва",55.7558,37.6173,1],["Санкт-Петербург",59.9343,30.3351,1],["Нижний Новгород",56.3269,44.0059,2],["Казань",55.7963,49.1088,2],["Ростов-на-Дону",47.2357,39.7015,1],["Волгоград",48.708,44.5133,2],["Краснодар",45.0355,38.9753,2],["Воронеж",51.6608,39.2003,2],["Ярославль",57.6261,39.8845,2],["Тверь",56.8587,35.9176,2],["Самара",53.1959,50.1002,2],["Пермь",58.0105,56.2502,2],["Екатеринбург",56.8389,60.6057,1],["Омск",54.9885,73.3242,2],["Новосибирск",55.0084,82.9357,1],["Красноярск",56.0153,92.8932,2],["Иркутск",52.287,104.305,2],["Владивосток",43.1155,131.8855,1],["Архангельск",64.5393,40.5187,2],["Мурманск",68.9585,33.0827,2]];
@@ -434,10 +460,10 @@ function bindTagPicker(d){
 }
 
 /* ---------- filters ---------- */
-function allMacros(){ const m = new Map(); points().forEach(p => { if (p.macro) m.set(p.macro, (m.get(p.macro) || 0) + 1); }); return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'ru')); }
+function allMacros(){ if (window.NF_REF) return NF_REF.macrosFor(points()); const m = new Map(); points().forEach(p => { if (p.macro) m.set(p.macro, (m.get(p.macro) || 0) + 1); }); return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'ru')); }
 function filtered(){
  const q=UI.q.trim().toLowerCase();
- return points().filter(p=>(!UI.winterOnly||hasWinter(p))&&(!UI.macro||p.macro===UI.macro)&&(!UI.tag||normalizeTags(p.tags).includes(UI.tag))&&(!q||[p.city,p.region,p.macro,p.place,p.notes,normalizeTags(p.tags).join(' ')].join(' ').toLowerCase().includes(q)));
+ return points().filter(p=>(!UI.winterOnly||hasWinter(p))&&(!UI.macro||(window.NF_REF ? NF_REF.macro(p) : p.macro)===UI.macro)&&(!UI.tag||normalizeTags(p.tags).includes(UI.tag))&&(!q||[p.city,p.region,p.macro,p.place,p.notes,window.NF_REF?.land(p),window.NF_REF?.macro(p),normalizeTags(p.tags).join(' ')].join(' ').toLowerCase().includes(q)));
 }
 
 /* ---------- routing ---------- */
@@ -482,7 +508,7 @@ function renderFeed(){
     return present.length?`<section class="tag-choice-group"><h3>${esc(g.name)}</h3><div class="tag-choice-items">${present.map(t=>`<button class="chip" data-tag="${esc(t)}" aria-pressed="${UI.tag===t}">${esc(t)} <span class="cnt">${counts.get(t)}</span></button>`).join('')}</div></section>`:'';
    }).join('')}</div></details>`;
   if (winterCount || UI.winterOnly) h+=`<div class="season-filters"><button class="chip" id="winter-filter" aria-pressed="${UI.winterOnly}">❄ Только с зимней версией <span class="cnt">${winterCount}</span></button></div>`;
-   h+=list.length?`<div class="grid">${list.map(p=>`<a class="card" href="#p-${esc(p.id)}">${thumb(p)}<div class="card-body"><h3>${esc(p.city)}${hasWinter(p) ? '<span class="winter-mark" title="Есть зимний Future" aria-label="Есть зимняя версия">❄</span>' : ''}</h3><div class="meta">${esc([p.place,p.region,p.macro].filter(Boolean).join(' · '))}</div>${tagListHtml(p.tags,3)}</div></a>`).join('')}</div>`:`<div class="empty"><p>Под этот фильтр ничего не подходит.</p><button class="btn" id="reset">Сбросить</button></div>`;
+   h+=list.length?`<div class="grid">${list.map(p=>`<a class="card" href="#p-${esc(p.id)}">${thumb(p)}<div class="card-body"><h3>${esc(p.city)}${hasWinter(p) ? '<span class="winter-mark" title="Есть зимний Future" aria-label="Есть зимняя версия">❄</span>' : ''}</h3><div class="meta">${esc([p.place,p.region,window.NF_REF?.land(p),window.NF_REF?.macro(p)].filter(Boolean).join(' · '))}</div>${tagListHtml(p.tags,3)}</div></a>`).join('')}</div>`:`<div class="empty"><p>Под этот фильтр ничего не подходит.</p><button class="btn" id="reset">Сбросить</button></div>`;
  }
  app.innerHTML=h;
  const q=$('#q'); if(q)q.addEventListener('input',e=>{UI.q=e.target.value;const c=e.target.selectionStart;renderFeed();const n=$('#q');n.focus();try{n.setSelectionRange(c,c);}catch(_){}});
@@ -519,7 +545,7 @@ function renderPoint(id){
     ${modes.length > 1 ? `<div class="modes" role="group" aria-label="Вид">${modes.map(m => `<button class="chip" data-mode="${m[0]}" aria-pressed="${UI.mode === m[0]}">${m[1]}</button>`).join('')}</div>` : ''}
     ${view}
     <div class="head">
-      ${p.region || p.macro ? `<span class="eyebrow">${esc([p.macro, p.region].filter(Boolean).join(' · '))}</span>` : ''}
+      ${p.region || p.macro ? `<span class="eyebrow">${esc([window.NF_REF?.macro(p), window.NF_REF?.land(p), p.region].filter(Boolean).join(' · '))}</span>` : ''}
       <h1>${esc(p.city)}</h1>
       ${p.place ? `<div class="meta" style="font-size:16px">${esc(p.place)}</div>` : ''}
        ${tagGroupsHtml(p.tags)}
@@ -591,7 +617,7 @@ function renderEditor(id){
       <div class="field"><label for="i-city">Город</label><input type="text" id="i-city" value="${esc(d.city)}" placeholder="Торжок" autocomplete="off"></div>
       <div class="field"><label for="i-region">Регион</label><input type="text" id="i-region" value="${esc(d.region)}" placeholder="Тверская область" autocomplete="off"></div>
     </div>
-    <div class="field"><label for="i-macro">Макрорегион</label><input type="text" id="i-macro" value="${esc(d.macro)}" placeholder="Средняя Русь, Юг…" autocomplete="off">${allMacros().length ? `<div class="chips" style="padding:4px 0 0;margin:0">${allMacros().map(([m]) => `<button type="button" class="chip" data-setmacro="${esc(m)}">${esc(m)}</button>`).join('')}</div>` : ''}</div>
+    <div class="field"><label for="i-macro">Прежняя группа (поле совместимости)</label><input type="text" id="i-macro" value="${esc(d.macro)}" placeholder="Средняя Русь, Юг…" autocomplete="off">${allMacros().length ? `<div class="chips" style="padding:4px 0 0;margin:0">${allMacros().map(([m]) => `<button type="button" class="chip" data-setmacro="${esc(m)}">${esc(m)}</button>`).join('')}</div>` : ''}</div>
     <div class="field"><label for="i-place">Место</label><input type="text" id="i-place" value="${esc(d.place)}" placeholder="Улица, перекрёсток, площадь" autocomplete="off"></div>
     <div class="field"><label for="i-coords">Координаты</label><input type="text" id="i-coords" value="${esc(d.coords)}" placeholder="56°44'17.68&quot;N 38°50'42.94&quot;E" autocomplete="off" autocapitalize="off" spellcheck="false"><span class="hint">Градусы с минутами и секундами, десятичные градусы или ссылка из Яндекс Карт.</span><span class="parsed ${d.coords ? (c ? 'ok' : 'bad') : ''}" id="coords-out">${d.coords ? (c ? 'Распознано: ' + fmtDec(c) : 'Не получилось распознать') : ''}</span></div>
     ${renderTagPicker(d)}
@@ -869,14 +895,16 @@ function renderMap(){
   }
   const focus = UI.focusId && P.find(d => d.p.id === UI.focusId);
   if (focus) { UI.popId = focus.p.id; svg.call(zoom.transform, d3.zoomIdentity.translate(W / 2, H / 3).scale(25).translate(-focus.xy[0], -focus.xy[1])); UI.focusId = null; showPop(); draw(cur); }
-  else fitTo(P, false);
+  else if(window.NF_REF && !UI.q && !UI.tag){ const m=window.NF_REF.macros.find(x=>x.name===UI.macro); const caps=window.NF_REF.capitals.filter(c=>!m||c[3]===m.id).map(c=>({xy:proj([c[1],c[2]])}));fitTo(caps.length?caps:P,false); }
+   else fitTo(P, false);
+   if(window.NF_REF) NF_REF.renderMap({proj,points:pts,allPoints:points(),escapeHTML:esc,hasFuture:p=>!!p.after});
   $('#zin').onclick = () => svg.transition().duration(250).call(zoom.scaleBy, 1.8);
   $('#zout').onclick = () => svg.transition().duration(250).call(zoom.scaleBy, 1 / 1.8);
   $('#zfit').onclick = () => fitTo(P, true);
   function showPop(){
     const el = $('#pop'); const p = UI.popId && byId(UI.popId);
     if (!p) { el.innerHTML = ''; return; }
-    el.innerHTML = `<div class="pop"><button class="x" id="pop-x" aria-label="Закрыть">×</button>${thumb(p)}<div class="card-body">${p.region || p.macro ? `<span class="eyebrow">${esc([p.macro, p.region].filter(Boolean).join(' · '))}</span>` : ''}<h3 style="font-family:var(--f-display);font-weight:500;font-size:18px">${esc(p.city)}</h3>${p.place ? `<div class="meta">${esc(p.place)}</div>` : ''}<div><a class="btn primary" href="#p-${esc(p.id)}">Открыть</a></div></div></div>`;
+    el.innerHTML = `<div class="pop"><button class="x" id="pop-x" aria-label="Закрыть">×</button>${thumb(p)}<div class="card-body">${p.region || p.macro ? `<span class="eyebrow">${esc([window.NF_REF?.macro(p), window.NF_REF?.land(p), p.region].filter(Boolean).join(' · '))}</span>` : ''}<h3 style="font-family:var(--f-display);font-weight:500;font-size:18px">${esc(p.city)}</h3>${p.place ? `<div class="meta">${esc(p.place)}</div>` : ''}<div><a class="btn primary" href="#p-${esc(p.id)}">Открыть</a></div></div></div>`;
     $('#pop-x').onclick = e => { e.stopPropagation(); UI.popId = null; showPop(); draw(cur); };
   }
 }

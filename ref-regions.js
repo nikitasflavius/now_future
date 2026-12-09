@@ -41,11 +41,13 @@ function renderMap({proj,points,allPoints,escapeHTML,hasFuture}){
  pp.forEach(x=>{x.path.addEventListener('mouseenter',()=>{if(!locked)select(x.item.macro,false,x.item.name)});x.path.addEventListener('click',e=>{e.stopPropagation();select(x.item.macro,true,x.item.name)});});
  svg.addEventListener('pointermove',e=>{if(e.target===svg&&!locked&&active){clear();pop.innerHTML=''}});
  svg.addEventListener('click',e=>{if(e.target===svg||e.target===g){locked=null;clear();pop.innerHTML=''}});
+ box.addEventListener('click',e=>{if(e.target.closest('#pts')){locked=null;clear();pop.innerHTML='';}},true);
  top.querySelectorAll('[data-ref-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.refMode;locked=null;clear();pop.innerHTML='';top.querySelectorAll('[data-ref-mode]').forEach(t=>t.setAttribute('aria-pressed',String(t===b)));});
  // The existing map is zoomed by D3; capital markers must retain their readable size.
- const observer=new MutationObserver(()=>{const t=g.getAttribute('transform')||'',m=t.match(/scale\(([^)]+)\)/),k=m?+m[1]:1;symbols.forEach(x=>x.circle.setAttribute('r',Math.max(1.7,3.8/k)));});
+ const sizeCapitals=()=>{const t=g.getAttribute('transform')||'',m=t.match(/scale\(([^)]+)\)/),k=m?+m[1]:1;symbols.forEach(x=>x.circle.setAttribute('r',(4.2/Math.max(.15,k)).toFixed(2)));};
+ const observer=new MutationObserver(sizeCapitals);
  observer.observe(g,{attributes:true,attributeFilter:['transform']});
- symbols.forEach(x=>x.circle.setAttribute('r','3.8'));
+ sizeCapitals();
  return ()=>observer.disconnect();
 }
 window.NF_REF={macros:MACROS,lands:LANDS,capitals:CAPITALS,resolve,land,macro,macrosFor,renderMap};

@@ -844,7 +844,7 @@ async function importKml(){
 function renderMap(){
   const pts = filtered().filter(hasXY);
   const macros = allMacros();
-  app.innerHTML = (macros.length ? `<div class="seg" role="group" aria-label="Макрорегион"><button class="chip" data-macro="" aria-pressed="${!UI.macro}">Все</button>${macros.map(([m]) => `<button class="chip" data-macro="${esc(m)}" aria-pressed="${UI.macro === m}">${esc(m)}</button>`).join('')}</div>` : '') + `<div class="mapbox" id="mapbox">
+   app.innerHTML = `<div class="mapbox" id="mapbox">
     <svg id="svg" role="img" aria-label="Карта точек"><g id="g"><rect x="-4000" y="-4000" width="10000" height="10000" style="fill:var(--water)"/><path d="${MAP.land}" style="fill:var(--land)"/><path d="${MAP.lakes}" style="fill:var(--water)"/><path d="${MAP.rivers}" style="fill:none;stroke:var(--river)" stroke-width="1" vector-effect="non-scaling-stroke"/><g id="refs"></g><g id="pts"></g></g></svg>
     <div class="legend"><span><i style="background:var(--future)"></i>есть «Future»</span><span><i style="background:var(--surface);border:2px solid var(--now)"></i>пока без «Future»</span></div>
     <div class="zoombtns"><button id="zin" aria-label="Приблизить">+</button><button id="zout" aria-label="Отдалить">−</button><button id="zfit" aria-label="Показать все точки" style="font-size:15px">⤢</button></div>

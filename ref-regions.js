@@ -22,7 +22,7 @@ function renderMap({proj,points,allPoints,escapeHTML,hasFuture}){
  if(!svg||!g||!box)return;
  const ns='http://www.w3.org/2000/svg';const make=(name)=>document.createElementNS(ns,name);
  const layer=make('g');layer.id='ref-land-layer';layer.setAttribute('aria-label','Земли РЕФ');
- const before=document.getElementById('refs');g.insertBefore(layer,before);
+ const before=document.getElementById('refs');const lakes=g.querySelectorAll(':scope > path')[1];g.insertBefore(layer,lakes||before);
  let mode='macro',active=null, locked=null;
  const pByMacro={};
  const pp=LANDS.map(item=>{const path=make('path'),m=ID.get(item.macro);path.setAttribute('d',getPath(item,proj));path.setAttribute('fill',m.fill);path.setAttribute('stroke','none');path.setAttribute('fill-rule','evenodd');path.setAttribute('class','nf-land');path.style.cursor='pointer';layer.appendChild(path);(pByMacro[item.macro]??=[]).push(path);return {item,path,m};});
